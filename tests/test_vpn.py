@@ -42,6 +42,22 @@ def settings():
 
 
 @test
+def from_stick():
+    h, r, u = House(), Road(), Unit(); key = h.run("wg", "genkey"); pub = h.run("wg", "pubkey", input=key); psk = h.run("wg", "genpsk"); own = u.state()["key"]
+    good = "[Interface]\nPrivateKey = %s\nAddress = fd00::5/64, 10.9.0.5/24\nDNS = fd00::1, 10.9.0.1, home.lan\nMTU = 1420\n\n[Peer]\n# home\nPublicKey = %s\nPresharedKey=%s\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = 127.0.0.1:%d  # the road\nPersistentKeepalive = 25\n" % (key, h.pub, psk, r.port)
+    check("without a stick there is no file", u.call("GET", "files") == {"files": []}); u.stick("photo.jpg", "x"); check("other files are left alone", u.call("GET", "files") == {"files": []})
+    drop = lambda *w: "\n".join(l for l in good.split("\n") if not l.startswith(w))
+    for what, text, word in (("empty", "", "PrivateKey"), ("something else", b"\x89PNG\0\xff" * 90, "PrivateKey"), ("a server's file", drop("Endpoint"), "Endpoint"), ("no key", drop("PrivateKey"), "PrivateKey"), ("no peer key", drop("PublicKey"), "PublicKey"), ("no address", drop("Address"), "Address"), ("only IPv6", good.replace(", 10.9.0.5/24", ""), "IPv4"),
+                             ("IPv6 server", good.replace("127.0.0.1", "[fd00::1]"), "IPv6"), ("a broken key", good.replace(key, key[:-3]), "PrivateKey"), ("a broken preshared key", good.replace(psk, "abc"), "PresharedKey"), ("two servers", good + "\n[Peer]\nPublicKey = %s\n" % pub, "more than one"), ("the car's own key", good.replace(h.pub, pub), "belong together"), ("too large", good + "#" * 20000, "too large")):
+        u.stick("a.conf", text); x = u.post("import", file="UHP0\\a.conf"); check("refused: " + what, not x["ok"] and word in x["error"], x)
+    s = u.state(); check("nothing was changed by any of them", s["key"] == own and not s["complete"] and not s["on"], s)
+    for f in ("", "UHP0\\..\\HDD3\\x.conf", "HDD3\\Qt\\0x000000E0\\data\\vpn.json", "UHP0\\none.conf"): check("no other file can be read: " + f, not u.post("import", file=f)["ok"])
+    h.know(pub, psk); name = "Zuhause & \u00fc.CONF"; u.stick(name, "\ufeff" + good.replace("\n", "\r\n").replace("PrivateKey", "privatekey")); g = u.call("GET", "files")["files"]; check("a file with an odd name, as Windows writes it", [x["name"] for x in g] == [name], g)
+    x = u.post("import", file=g[0]["file"]); s = u.until(lambda s: s["state"] == "up"); check("one tap, and it is connected", x["ok"] and s["state"] == "up" and s["key"] == pub and s["psk"] and s["address"] == "10.9.0.5" and s["dns"] == "10.9.0.1" and u.ask() == b"hello from home", (x, s))
+    check("no key or name in the log", not [w for w in (key, psk, pub, "Zuhause", "127.0.0.1:%d" % r.port) if w in u.log()], u.log()); u.stick(); check("the stick is out: said so", "stick" in u.post("import", file=g[0]["file"])["error"]); u.kill(); u.start(); s = u.until(lambda s: s["state"] == "up"); check("it is kept without the stick", s["state"] == "up", s); u.end(); h.end()
+
+
+@test
 def traffic():
     h, r, u = ready(); check("a page", u.ask() == b"hello from home"); b = big(8_000_000); t = time.time()
     check("8 MB down, right to the letter", u.ask("/big8000000") == b); check("8 MB up", u.ask("/", b) == hashlib.sha256(b).hexdigest().encode()); print("     %.1f s, %d handshakes meanwhile" % (time.time() - t, u.state()["handshakes"]))

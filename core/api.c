@@ -6,6 +6,8 @@
  *   POST /api/server?server=<name or numbers>[:port]&peer=<its public key>
  *   POST /api/address?address=<the car's, in the tunnel>&dns=<a name server there, or nothing>
  *   POST /api/psk?psk=<preshared key, or nothing>
+ *   GET  /api/files    the .conf files on the USB sticks
+ *   POST /api/import?file=<one of them>
  *   POST /api/newkey, /api/forget */
 #include "app.h"
 #include "platform/platform.h"
@@ -59,6 +61,7 @@ static int get(const char *path, const char *q, st_buf *b)
   (void)q;
   if (st_eq(path, "/api/state")) vpn_state_json(b);
   else if (st_eq(path, "/api/log")) log_json(b);
+  else if (st_eq(path, "/api/files")) vpn_files_json(b);
   else return 0;
   return 1;
 }
@@ -68,13 +71,14 @@ static int g_quit;
 /* 0: done, or why not; *known 0: no such address */
 static const char *post(const char *path, const char *q, int *known)
 {
-  static char a[200], b[100];
+  static char a[320], b[100];
   const char *e;
   *known = 1; a[0] = b[0] = 0;
   if (st_eq(path, "/api/on")) { query(q, "on", a, sizeof a); return vpn_on(st_eq(a, "1")); }
   if (st_eq(path, "/api/server")) { query(q, "server", a, sizeof a); query(q, "peer", b, sizeof b); return vpn_server(a, b); }
   if (st_eq(path, "/api/address")) { query(q, "address", a, sizeof a); query(q, "dns", b, sizeof b); return vpn_address(a, b); }
   if (st_eq(path, "/api/psk")) { query(q, "psk", b, sizeof b); e = vpn_psk(b); memset(b, 0, sizeof b); return e; }
+  if (st_eq(path, "/api/import")) { query(q, "file", a, sizeof a); return vpn_import(a); }
   if (st_eq(path, "/api/newkey")) return vpn_new_key();
   if (st_eq(path, "/api/forget")) return vpn_forget();
   if (st_eq(path, "/api/quit")) {                      /* another version starts, after an update */

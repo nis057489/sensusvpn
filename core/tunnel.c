@@ -85,16 +85,14 @@ const char *vpn_on(int on)
   return e;
 }
 
-const char *vpn_server(const char *server, const char *peer)
+/* "name" or "name:port"; host has room for 128 */
+static const char *read_server(const char *server, char *host, u32 *to)
 {
-  const char *e = 0;
-  char host[128];
-  u32 n = 0, port = 51820;
-  u8 k[32], own[32];
+  u32 n = 0, port;
   while (*server == ' ') server++;
   while (server[n] && server[n] != ':' && server[n] != ' ') {
     char c = st_lower(server[n]);
-    if (n + 1 >= sizeof host || !(st_isdigit(c) || (c >= 'a' && c <= 'z') || c == '-' || c == '.' || c == '_')) return "The server's address is a name or numbers, such as my-house.duckdns.org or 203.0.113.5.";
+    if (n + 1 >= 128 || !(st_isdigit(c) || (c >= 'a' && c <= 'z') || c == '-' || c == '.' || c == '_')) return "The server's address is a name or numbers, such as my-house.duckdns.org or 203.0.113.5.";
     host[n++] = c;
   }
   host[n] = 0;
@@ -104,6 +102,17 @@ const char *vpn_server(const char *server, const char *peer)
   port = 51820;
   if (server[n] == ':') { char p[8]; st_copy(p, sizeof p, server + n + 1); if (!st_parse_u32(p, &port) || !port || port > 65535) return "The port after the : is a number, such as 51820."; }
   if (n > 6 && st_eq(host + n - 6, ".local")) return "The car cannot look up .local names.";
+  *to = port;
+  return 0;
+}
+
+const char *vpn_server(const char *server, const char *peer)
+{
+  char host[128];
+  u32 port;
+  u8 k[32], own[32];
+  const char *e = read_server(server, host, &port);
+  if (e) return e;
   if (!b64_key(peer, k)) return "The server's public key has a mistake: it has 44 letters, with = at the end. Capitals matter.";
   pl_lock();
   if (g_set.has_key) { wg_public(own, g_set.key); if (st_eq(peer, "") || !__builtin_memcmp(own, k, 32)) e = "This is the car's own key. Type the one of your server."; }
@@ -112,15 +121,23 @@ const char *vpn_server(const char *server, const char *peer)
   return e;
 }
 
+/* a and d have room for 20 */
+static const char *read_address(const char *address, const char *dns, char *a, char *d)
+{
+  u32 n = 0, ip, bits;
+  while (address[n] && address[n] != '/' && n + 1 < 20) { a[n] = address[n]; n++; }
+  a[n] = 0;
+  if (!dotted(a, &ip) || !ip || (u8)ip == 127 || (u8)ip >= 224 || (address[n] && (address[n] != '/' || !st_parse_u32(address + n + 1, &bits) || bits > 32))) return "The car's address in the tunnel is four numbers, such as 10.0.0.5.";
+  st_copy(d, 20, dns);
+  if (d[0] && (!dotted(d, &ip) || !ip || !st_eq(d, dns))) return "The name server is four numbers, such as 10.0.0.1. It may stay empty.";
+  return 0;
+}
+
 const char *vpn_address(const char *address, const char *dns)
 {
   char a[20], d[20];
-  u32 n = 0, ip, bits;
-  while (address[n] && address[n] != '/' && n + 1 < sizeof a) { a[n] = address[n]; n++; }
-  a[n] = 0;
-  if (!dotted(a, &ip) || !ip || (u8)ip == 127 || (u8)ip >= 224 || (address[n] && (address[n] != '/' || !st_parse_u32(address + n + 1, &bits) || bits > 32))) return "The car's address in the tunnel is four numbers, such as 10.0.0.5.";
-  st_copy(d, sizeof d, dns);
-  if (d[0] && (!dotted(d, &ip) || !ip || !st_eq(d, dns))) return "The name server is four numbers, such as 10.0.0.1. It may stay empty.";
+  const char *e = read_address(address, dns, a, d);
+  if (e) return e;
   pl_lock();
   st_copy(g_set.address, sizeof g_set.address, a); st_copy(g_set.dns, sizeof g_set.dns, d); changed();
   pl_unlock();
@@ -142,6 +159,122 @@ const char *vpn_psk(const char *psk)
 const char *vpn_new_key(void) { pl_lock(); make_key(); g_set.on = 0; changed(); pl_unlock(); pl_log("a new key for the car"); return 0; }
 
 const char *vpn_forget(void) { pl_lock(); wipe_bytes(&g_set, sizeof g_set); g_set.port = 51820; make_key(); changed(); pl_unlock(); pl_log("everything forgotten, a new key"); return 0; }
+
+/* ---- a file as WireGuard's own programs write it, from a USB stick --------------------------------------------- */
+
+/* the next word of a list with commas; 0 at the end */
+static int word(const char **p, char *out, u32 cap)
+{
+  u32 n = 0;
+  while (**p == ',' || **p == ' ' || **p == '\t') (*p)++;
+  if (!**p) return 0;
+  for (; **p && **p != ',' && **p != ' ' && **p != '\t'; (*p)++) if (n + 1 < cap) out[n++] = **p;
+  out[n] = 0;
+  return 1;
+}
+
+/* The whole of it is read before anything is changed. text is terminated, and changed. */
+static const char *import_text(char *text)
+{
+  static settings s;
+  char w[200], address[20] = "", dns[20] = "", none[20];
+  const char *e = 0, *v;
+  char *line = text, *p, *q;
+  int peer = 0, more = 0, part = 0, six = 0;            /* part: 1 [Interface], 2 [Peer], 3 another one */
+  u32 port = 51820, ip;
+  u8 own[32];
+  memset(&s, 0, sizeof s);
+  if ((u8)text[0] == 0xEF && (u8)text[1] == 0xBB && (u8)text[2] == 0xBF) line += 3;
+  while (*line && !e) {
+    char *next = line;
+    while (*next && *next != '\n') next++;
+    if (*next) *next++ = 0;
+    for (p = line; *p && *p != '#' && *p != '\r'; p++) {}
+    *p = 0;
+    while (p > line && (p[-1] == ' ' || p[-1] == '\t')) *--p = 0;
+    while (*line == ' ' || *line == '\t') line++;
+    if (st_ieq(line, "[Interface]")) part = 1;
+    else if (st_ieq(line, "[Peer]")) { part = 2; if (peer++) more = 1; }
+    else if (*line == '[') part = 3;
+    for (q = line; *q && *q != '='; q++) {}
+    if (*q) {
+      v = q + 1;
+      while (q > line && (q[-1] == ' ' || q[-1] == '\t')) q--;
+      *q = 0;
+      while (*v == ' ' || *v == '\t') v++;
+      if (part == 1 && st_ieq(line, "PrivateKey")) { s.has_key = b64_key(v, s.key); if (!s.has_key) e = "The PrivateKey in the file has a mistake."; }
+      else if (part == 1 && st_ieq(line, "Address")) while (!address[0] && !e && word(&v, w, sizeof w)) { if (st_find(w, ":")) six = 1; else e = read_address(w, "", address, none); }
+      else if (part == 1 && st_ieq(line, "DNS")) { while (!dns[0] && word(&v, w, sizeof w)) if (dotted(w, &ip) && ip) st_copy(dns, sizeof dns, w); }      /* there may be names too, to search in */
+      else if (part == 2 && !more && st_ieq(line, "PublicKey")) { s.has_peer = b64_key(v, s.peer); if (!s.has_peer) e = "The PublicKey in the file has a mistake."; }
+      else if (part == 2 && !more && st_ieq(line, "PresharedKey")) { s.has_psk = b64_key(v, s.psk); if (!s.has_psk) e = "The PresharedKey in the file has a mistake."; }
+      else if (part == 2 && !more && st_ieq(line, "Endpoint")) e = v[0] == '[' ? "The server in the file has an IPv6 address. This app only knows IPv4 and names." : read_server(v, s.host, &port);
+    }
+    line = next;
+  }
+  if (e) {}
+  else if (more) e = "The file has more than one [Peer]. This app connects to one server.";
+  else if (!s.has_key) e = "The file has no PrivateKey. It is not a WireGuard file for a device like this.";
+  else if (!s.has_peer) e = "The file has no PublicKey of a server.";
+  else if (!s.host[0]) e = "The file has no Endpoint, the server's address.";
+  else if (!address[0]) e = six ? "The file only has an IPv6 address for the car. This app needs an IPv4 one." : "The file has no Address for the car.";
+  else { wg_public(own, s.key); if (!__builtin_memcmp(own, s.peer, 32)) e = "The two keys in the file belong together. The server's own key must be another."; }
+  if (!e) {
+    s.key[0] &= 248; s.key[31] = (u8)((s.key[31] & 127) | 64);
+    st_copy(s.address, sizeof s.address, address); st_copy(s.dns, sizeof s.dns, dns); s.port = (u16)port; s.on = 1;
+    pl_lock(); g_set = s; changed(); pl_unlock();
+    pl_log("settings taken from a file");
+  }
+  wipe_bytes(&s, sizeof s);
+  return e;
+}
+
+typedef struct { st_buf *b; const char *stick, *want; int n, found; } looking;
+
+static void on_file(void *ctx, const char *name, int isdir)
+{
+  looking *l = ctx;
+  char full[300];
+  u32 n = st_len(name);
+  if (isdir || n < 6 || !st_ieq(name + n - 5, ".conf") || name[0] == '.' || n + st_len(l->stick) + 2 > sizeof full) return;
+  st_fmt(full, sizeof full, "%s\\%s", l->stick, name);
+  if (l->want) { if (st_eq(full, l->want)) l->found = 1; return; }
+  if (l->n >= 12) return;
+  sb_str(l->b, l->n++ ? ",{\"file\":" : "{\"file\":"); sb_json(l->b, full); sb_str(l->b, ",\"name\":"); sb_json(l->b, name); sb_str(l->b, "}");
+}
+
+static void on_stick(void *ctx, const char *name, int isdir)
+{
+  looking *l = ctx;
+  char dir[80];
+  if (!isdir || !st_starts(name, "UH") || st_len(name) > 60) return;      /* that is what the unit calls them */
+  st_fmt(dir, sizeof dir, "\\%s", name);
+  l->stick = name;
+  pl_list(dir, on_file, l);
+}
+
+void vpn_files_json(st_buf *b)
+{
+  looking l = { b, 0, 0, 0, 0 };
+  sb_str(b, "{\"files\":["); pl_list("", on_stick, &l); sb_str(b, "]}");
+}
+
+/* file: as in the list. Nothing else can be read this way. */
+const char *vpn_import(const char *file)
+{
+  looking l = { 0, 0, file, 0, 0 };
+  char path[320], *t;
+  const char *e;
+  u32 n = 0;
+  pl_list("", on_stick, &l);
+  if (!l.found) return "The file is not there any more. Is the stick in?";
+  st_fmt(path, sizeof path, "\\%s", file);
+  t = pl_read_all(path, &n, 16384);
+  if (!t) return "The file cannot be read, or it is too large.";
+  e = import_text(t);
+  wipe_bytes(t, n);
+  pl_free(t);
+  return e;
+}
 
 /* ---- the tunnel's socket --------------------------------------------------------------------------------------- */
 

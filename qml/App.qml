@@ -9,7 +9,7 @@ Item {
     signal fullScreenAsked()
     property var st: null                         // the service's state, null until it answers
     property var qr: []                           // the car's key as a picture; apart, because it is drawn from many pieces
-    property string page: ""                      // "", key, server
+    property string page: ""                      // "", key, server, files
     property string toast: ""
     property int silent: 0
 
@@ -42,7 +42,7 @@ Item {
     Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: app.onScreen; onTriggered: app.poll() }
     Timer { id: toastTime; interval: 7000; onTriggered: app.toast = "" }
 
-    Loader { anchors.fill: parent; source: !app.st ? "" : app.page === "key" ? "Key.qml" : app.page === "server" ? "Server.qml" : "Home.qml" }
+    Loader { anchors.fill: parent; source: !app.st ? "" : app.page === "key" ? "Key.qml" : app.page === "server" ? "Server.qml" : app.page === "files" ? "Files.qml" : "Home.qml" }
     T {
         visible: !app.st; anchors.centerIn: parent; width: parent.width - 80; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
         text: app.silent < 15 ? "Starting..." : "The app's service does not answer. Close the app and open it again."

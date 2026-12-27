@@ -28,11 +28,12 @@ Item {
         T { objectName: "why"; visible: pg.st.why !== "" && pg.st.on; width: parent.width; wrapMode: Text.Wrap; color: "#ffd98a"; text: pg.st.why }
         T { visible: pg.up; width: parent.width; text: "Received " + app.amount(pg.st.in_mb, pg.st["in"]) + ", sent " + app.amount(pg.st.out_mb, pg.st.out) }
         T { visible: !pg.st.complete; width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
-            text: "Connects homebrew apps to your own WireGuard server, for example at home." + (app.tile ? "" : "\n\n1.  Give the car's key to your server.\n2.  Type in your server's details.") }
+            text: "Connects homebrew apps to your own WireGuard server, for example at home." + (app.tile ? "" : "\n\n1.  Give the car's key to your server.\n2.  Type in your server's details.\n\nOr bring a .conf file from your server on a USB stick.") }
         Row {
             spacing: 14
             Btn { objectName: "key"; kind: pg.st.complete ? "soft" : "fill"; label: "The car's key"; onClicked: { app.page = "key"; if (app.tile) app.fullScreenAsked() } }
             Btn { objectName: "server"; kind: pg.st.complete ? "soft" : "fill"; label: "Your server"; onClicked: { app.page = "server"; if (app.tile) app.fullScreenAsked() } }
+            Btn { objectName: "files"; label: "USB stick"; onClicked: app.page = "files" }
         }
         T { visible: !app.tile; width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15; kind: "small"
             text: "Only homebrew apps that offer it go through the VPN, such as Smart Home. CarPlay, Android Auto and the car's own apps do not. Open this app once after the car has started." }

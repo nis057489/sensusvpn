@@ -18,6 +18,8 @@ const char *vpn_on(int on);
 const char *vpn_server(const char *server, const char *peer);
 const char *vpn_address(const char *address, const char *dns);
 const char *vpn_psk(const char *psk);                 /* "" takes it away */
+void vpn_files_json(st_buf *b);                       /* the .conf files on the USB sticks */
+const char *vpn_import(const char *file);
 const char *vpn_new_key(void);
 const char *vpn_forget(void);                         /* everything, the key too */
 

@@ -118,6 +118,13 @@ class Unit:
         r = [self.post("server", server=server, peer=house.pub), self.post("address", address=house.CAR + "/32", dns=""), self.post("psk", psk=psk), self.post("on", on=1)]
         if not all(x["ok"] for x in r): check("the settings are taken", False, r)
 
+    def stick(self, name=None, text="", folder="UHP0"):
+        """a USB stick with this file on it; without a name it is taken out"""
+        d = os.path.join(self.root, folder); shutil.rmtree(d, ignore_errors=True)
+        if name:
+            os.makedirs(d)
+            with open(os.path.join(d, name), "wb") as f: f.write(text if isinstance(text, bytes) else text.encode())
+
     def ask(self, path="/", body=None, host="10.9.0.1", port=8123, timeout=30):
         """through the door for apps, as another app would"""
         c = http.client.HTTPConnection("127.0.0.1", self.proxy, timeout=timeout); c.set_tunnel(host, port)
