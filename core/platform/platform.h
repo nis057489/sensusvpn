@@ -46,6 +46,9 @@ int pl_listen_loopback(u16 port);
 int pl_accept(int ls, u32 timeout_ms);                /* socket, -1 error, -2 timeout */
 int pl_send(int s, const void *buf, u32 n);           /* 0 ok, -1 error */
 int pl_recv(int s, void *buf, u32 n, u32 timeout_ms); /* bytes, 0 closed, -1 error, -2 timeout */
+int pl_wait(const int *socks, int n, u32 ms, u8 *ready);      /* until one of up to 60 has something to read; how many, with a 1 for each; -1 error */
+void pl_no_wait(int s);                               /* pl_recv and pl_send_some never wait on it from now on */
+int pl_send_some(int s, const void *buf, u32 n);      /* bytes, 0: it is full, -1 error */
 void pl_closesock(int s);
 int pl_thread(void (*fn)(void *), void *arg);
 void pl_lock(void);

@@ -1,4 +1,4 @@
-// one page: the button that starts the test, and what came of each part
+// the app: asks the service once a second, and says which page is shown
 import QtQuick 2.0
 
 Item {
@@ -7,8 +7,11 @@ Item {
     property bool tile: false                     // the half screen
     property bool onScreen: true
     signal fullScreenAsked()
-    property var st: null
-    property bool fresh: st !== null && !st.runs && !st.done
+    property var st: null                         // the service's state, null until it answers
+    property var qr: []                           // the car's key as a picture; apart, because it is drawn from many pieces
+    property string page: ""                      // "", key, server
+    property string toast: ""
+    property int silent: 0
 
     function request(method, path, done) {
         var xhr = new XMLHttpRequest()
@@ -16,41 +19,38 @@ Item {
             if (xhr.readyState !== 4) return
             var o = null
             try { o = JSON.parse(xhr.responseText) } catch (e) { o = null }
-            if (o && done) done(o)
+            if (done) done(o)
         }
         xhr.open(method, base + path)
         xhr.send()
     }
-    function poll() { request("GET", "state", function (o) { app.st = o }) }
-    Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: app.onScreen; onTriggered: app.poll() }
+    function send(path, done, quiet) {
+        request("POST", path, function (r) { if (r && !r.ok && !quiet) app.say(r.error); poll(); if (done) done(r) })
+    }
+    function poll() {
+        request("GET", "state", function (s) {
+            if (!s) { silent++; return }
+            silent = 0
+            if (!st || st.key !== s.key) qr = s.qr
+            st = s
+        })
+    }
+    function say(text) { toast = text; toastTime.restart() }
+    function groups(k) { return k.replace(/(....)/g, "$1 ") }
+    function amount(mb, bytes) { var v = mb + bytes / 1000000; return v < 1 ? Math.round(v * 1000) + " kB" : v < 1000 ? v.toFixed(1) + " MB" : (v / 1000).toFixed(1) + " GB" }
 
-    T { visible: !app.tile; x: 28; y: 26; kind: "title"; text: "VPN Test" }
-    T { visible: app.st === null; anchors.centerIn: parent; text: "Starting..." }
-    Column {
-        visible: app.fresh || (app.tile && app.st !== null)
-        x: 28; y: app.tile ? 12 : 100; width: parent.width - 56; spacing: app.tile ? 14 : 24
-        T { width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15; font.pixelSize: app.tile ? 21 : 24
-            text: app.tile && !app.fresh ? (app.st && app.st.runs ? "The test is running." : "The test is over. The results are on the full screen.")
-                : "Finds out whether WireGuard can work on this unit. It takes about a minute.\n\nIt goes online and sends a few small packets to two public servers, stun.l.google.com and stun.cloudflare.com. Like any server, they see the car's internet address." }
-        T { visible: !app.tile; width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15; kind: "small"; text: "This is not a VPN yet." }
+    Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: app.onScreen; onTriggered: app.poll() }
+    Timer { id: toastTime; interval: 7000; onTriggered: app.toast = "" }
+
+    Loader { anchors.fill: parent; source: !app.st ? "" : app.page === "key" ? "Key.qml" : app.page === "server" ? "Server.qml" : "Home.qml" }
+    T {
+        visible: !app.st; anchors.centerIn: parent; width: parent.width - 80; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+        text: app.silent < 15 ? "Starting..." : "The app's service does not answer. Close the app and open it again."
     }
-    Column {
-        visible: !app.fresh && !app.tile && app.st !== null
-        x: 20; y: 96; width: parent.width - 40; spacing: 8
-        Repeater {
-            model: app.st ? app.st.steps : []
-            Rectangle {
-                width: parent.width; height: 78; radius: 14; color: "#1cffffff"
-                Rectangle { x: 20; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; radius: 10
-                    color: modelData.state === "good" ? "#37d67a" : modelData.state === "bad" ? "#ff6b5e" : modelData.state === "unclear" ? "#ffb84d" : modelData.state === "runs" ? "#4aa3ff" : "#50ffffff" }
-                T { x: 60; y: 9; width: parent.width - 76; font.bold: true; text: modelData.title }
-                T { x: 60; y: 42; width: parent.width - 76; kind: "small"; font.pixelSize: 19; text: modelData.text !== "" ? modelData.text : modelData.state === "runs" ? "Trying..." : "Waiting" }
-            }
-        }
-    }
-    Row {
-        x: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 14
-        Btn { objectName: "start"; visible: app.st !== null; on: app.st !== null && !app.st.runs; kind: "fill"; label: app.st && app.st.runs ? "Running..." : app.fresh ? "Start the test" : "Again"; onClicked: { app.request("POST", "start", function () { app.poll() }); if (app.tile) app.fullScreenAsked() } }
-        Btn { visible: app.tile; label: "Full screen"; onClicked: app.fullScreenAsked() }
+    Rectangle {
+        visible: app.toast !== ""; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+        width: Math.min(parent.width - 40, said.implicitWidth + 56); height: said.height + 32; radius: 16; color: "#f0304050"
+        T { id: said; anchors.centerIn: parent; width: Math.min(implicitWidth, app.width - 96); wrapMode: Text.Wrap; maximumLineCount: 3; horizontalAlignment: Text.AlignHCenter; text: app.toast }
+        MouseArea { anchors.fill: parent; onClicked: app.toast = "" }
     }
 }

@@ -232,4 +232,26 @@ int pl_recv(int s, void *buf, u32 n, u32 timeout_ms)
   return r < 0 ? -1 : r;
 }
 
+int pl_wait(const int *socks, int n, u32 ms, u8 *ready)
+{
+  fd_set set;
+  struct timeval tv;
+  int r, i;
+  u32 k;
+  set.fd_count = 0;
+  for (i = 0; i < n && i < 60; i++) set.fd_array[set.fd_count++] = (SOCKET)socks[i];
+  tv.tv_sec = (long)(ms / 1000u); tv.tv_usec = (long)((ms % 1000u) * 1000u);
+  r = select(0, &set, 0, 0, &tv);
+  for (i = 0; i < n; i++) { ready[i] = 0; if (r > 0) for (k = 0; k < set.fd_count; k++) if (set.fd_array[k] == (SOCKET)socks[i]) ready[i] = 1; }
+  return r;
+}
+
+void pl_no_wait(int s) { u32 on = 1; ioctlsocket((SOCKET)s, (long)ST_FIONBIO, (void *)&on); }
+
+int pl_send_some(int s, const void *buf, u32 n)
+{
+  int r = send((SOCKET)s, buf, (int)(n > 16384 ? 16384 : n), 0);
+  return r >= 0 ? r : WSAGetLastError() == 10035 ? 0 : -1;
+}
+
 void pl_closesock(int s) { closesocket((SOCKET)s); }

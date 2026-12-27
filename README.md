@@ -1,24 +1,45 @@
-# VPN Test for the Sensus
+# VPN for the Sensus
 
-Finds out whether a WireGuard tunnel can work in an app on a Volvo Sensus head unit. It is **not a VPN yet**, and it has not run in a car.
+A WireGuard client for Volvo Sensus head units (IHU 3.0 and 3.2). It lets homebrew apps reach your own network, for example a Home Assistant at home, without opening it to the internet.
 
-1. Install it, open it with the car online, and tap **Start the test**. It takes about a minute.
-2. Note or photograph the results.
-3. Go to another app for two minutes, and come back.
-4. For the log, put an empty folder `VpnTest-logs` on a USB stick and leave the stick in for a minute with the app open.
+**0.1.0-beta. The tunnel has not run in a car yet.** An earlier test app showed that the unit lets such packets through and is fast enough. The app itself has run on a PC and in an emulator of the unit's processor, against Linux's own WireGuard.
 
-It sends a few small packets to two public servers, `stun.l.google.com` and `stun.cloudflare.com`, only after the tap. They see the car's internet address, which is neither shown nor logged.
+| Not connected | The car's key | Your server | Connected |
+|---|---|---|---|
+| ![](docs/new.png) | ![](docs/key.png) | ![](docs/server.png) | ![](docs/up.png) |
 
-| Part | Why it matters |
-|---|---|
-| Encrypting | how fast a tunnel could be at most |
-| Agreeing on keys | WireGuard does it every two minutes |
-| UDP to a high port, to another server | WireGuard is only UDP; also shows which permission the unit wants |
-| Big packets | WireGuard's are up to 1452 bytes |
-| After 25 s of silence | whether the way back stays open |
-| Lost packets | how good the connection is |
+## What goes through it
 
-Build: `VPN_PART=<Gracenote part> python build.py car <XX>` (needs `pip install ziglang`). Tests: `tests/test_vpn.py`, `tests/emulate.py`.
+Only homebrew apps that ask for it, such as [Smart Home](https://github.com/nis057489/sensushome). CarPlay, Android Auto, the browser and the car's own apps do not: the unit has no way for an app to take over all traffic.
+
+## Setting it up
+
+You need a WireGuard server that is always on, such as a router, a NAS, a Raspberry Pi or Home Assistant's WireGuard add-on, and that can be reached from the internet. Everything is done on the car's screen.
+
+1. **The car's key**: scan the code with your phone and copy the text. On your server, add a peer with it as the public key, and with the car's address as allowed IP, such as `10.0.0.5/32`.
+2. **Your server**: type its address, its public key, and the address that you gave the car.
+3. The app says *Connected*.
+
+After the car has started, open the app once. The tunnel then stays up while other apps are on the screen; that this holds in the car is still to be seen.
+
+## Good to know
+
+- The car's secret key is made in the car. It is kept in the app's folder on the unit, unencrypted, and other homebrew apps can read it. On the server, let this peer reach only what it needs. **Forget everything** before you sell the car, and remove the peer from the server.
+- Any homebrew app on the unit can use the tunnel while it is up.
+- Nobody can connect to the car through the tunnel. It only answers a ping.
+- IPv4 only. The car calls the server, never the other way round.
+- The log has no addresses and no keys. To get it, put an empty folder `Vpn-logs` on a USB stick and leave the stick in for a minute with the app open.
+- The WireGuard protocol part was written for this app and nobody else has reviewed it. Its cryptography comes from BearSSL, except BLAKE2s.
+
+## For other apps
+
+[How an app uses the tunnel](docs/for-apps.md): connect to `127.0.0.1:47150` and send `CONNECT host:port`.
+
+## Building and testing
+
+`pip install ziglang`, then `python build.py package`, or `VPN_PART=<Gracenote part> python build.py car <XX>` for a VBF.
+
+The tests need Linux with WireGuard and `wg`; they run in a network of their own and leave the PC's alone. `python build.py host`, then `tests/test_vpn.py` (`pip install zxing-cpp numpy`), `tests/test_screens.py` (`PySide6-Essentials`), and `CPU=A15 tests/emulate.py` (`unicorn pefile`, after `build.py package`).
 
 Made from Weather for Sensus by aaayd, PolyForm Noncommercial 1.0.0, see `LICENSE.md` and `THIRD-PARTY.md`.
 Required Notice: Copyright (c) 2026 aaayd (https://github.com/aaayd)

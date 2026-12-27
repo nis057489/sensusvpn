@@ -5,8 +5,7 @@
  *   1. registers with the unit under the ID on its command line (args.h),
  *      and starts the service (stick_logs.cpp),
  *   2. shows qml\main.qml with the unit's own Qt 5.1,
- *   3. answers the HMI (shell.cpp) and the service's requests for the network (network.cpp),
- *      the car's position and units (unit.cpp). */
+ *   3. answers the HMI (shell.cpp) and keeps the tile up to date (unit.cpp). */
 #include "view.h"
 #include "args.h"
 
@@ -69,7 +68,6 @@ extern "C" int ihu_main(void)
   view->engine()->addImportPath(qs(qdir));
 
   WeatherShell *shell = shell_start(view);
-  bool permits = permit_start();                           /* before the QML asks the service for anything */
   view->setSource(QUrl::fromLocalFile(qs(path)));
   if (!view->rootObject()) {                               /* this unit's Qt lacks something it uses: never just a black tile */
     ihu_log(L"[home] main.qml cannot be loaded (see above): the plain screen instead");
@@ -81,7 +79,6 @@ extern "C" int ihu_main(void)
   ihu_log(L"[home] entering the event loop");
   int rc = QGuiApplication::exec();
   unit_stop();
-  if (permits) permit_stop();
   ihu_log(L"[home] exit %d", rc);
   return rc;
 }

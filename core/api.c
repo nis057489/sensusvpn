@@ -1,8 +1,12 @@
 /* api.c - the service's address for the screen: HTTP on 127.0.0.1, JSON answers, one request for each connection.
  *
- *   GET  /api/state    what has been found out so far
+ *   GET  /api/state    everything the screen shows; the secret keys never
  *   GET  /api/log      the end of the service's log
- *   POST /api/start    does all the tests, about a minute */
+ *   POST /api/on?on=1
+ *   POST /api/server?server=<name or numbers>[:port]&peer=<its public key>
+ *   POST /api/address?address=<the car's, in the tunnel>&dns=<a name server there, or nothing>
+ *   POST /api/psk?psk=<preshared key, or nothing>
+ *   POST /api/newkey, /api/forget */
 #include "app.h"
 #include "platform/platform.h"
 
@@ -53,7 +57,7 @@ static void log_json(st_buf *b)
 static int get(const char *path, const char *q, st_buf *b)
 {
   (void)q;
-  if (st_eq(path, "/api/state")) probe_state_json(b);
+  if (st_eq(path, "/api/state")) vpn_state_json(b);
   else if (st_eq(path, "/api/log")) log_json(b);
   else return 0;
   return 1;
@@ -64,9 +68,15 @@ static int g_quit;
 /* 0: done, or why not; *known 0: no such address */
 static const char *post(const char *path, const char *q, int *known)
 {
-  char a[100];
-  *known = 1; a[0] = 0;
-  if (st_eq(path, "/api/start")) return probe_go();
+  static char a[200], b[100];
+  const char *e;
+  *known = 1; a[0] = b[0] = 0;
+  if (st_eq(path, "/api/on")) { query(q, "on", a, sizeof a); return vpn_on(st_eq(a, "1")); }
+  if (st_eq(path, "/api/server")) { query(q, "server", a, sizeof a); query(q, "peer", b, sizeof b); return vpn_server(a, b); }
+  if (st_eq(path, "/api/address")) { query(q, "address", a, sizeof a); query(q, "dns", b, sizeof b); return vpn_address(a, b); }
+  if (st_eq(path, "/api/psk")) { query(q, "psk", b, sizeof b); e = vpn_psk(b); memset(b, 0, sizeof b); return e; }
+  if (st_eq(path, "/api/newkey")) return vpn_new_key();
+  if (st_eq(path, "/api/forget")) return vpn_forget();
   if (st_eq(path, "/api/quit")) {                      /* another version starts, after an update */
     query(q, "for", a, sizeof a);
     if (!a[0] || st_eq(a, ST_VERSION)) return "This version is the one that runs.";

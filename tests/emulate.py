@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Runs build/pkg/SensusVpnService.exe, the very file for the unit, in an ARM emulator, and lets it work with the
-stand-in for the two STUN servers.
+"""Runs build/pkg/SensusVpnService.exe, the very file for the unit, in an ARM emulator, against Linux's own WireGuard.
 
-  python tests/emulate.py          needs: pip install unicorn pefile, build.py package
+  CPU=A15 python tests/emulate.py          needs: pip install unicorn pefile, build.py package, and what harness.py needs
 
 Windows CE is played by the functions below, which do what its documentation says. So this shows that the ARM program is
-sound, not that the unit lets it out: its firewall and network permit are not here."""
+sound, not that the unit lets it out: its firewall is not here."""
+import hashlib
+import http.client
 import json
 import os
 import select
@@ -20,6 +21,8 @@ import traceback
 import urllib.parse
 import urllib.request
 
+from harness import House
+from house import big
 import pefile
 from unicorn import Uc, UcError, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_ARM
 from unicorn.arm_const import *
@@ -175,19 +178,18 @@ def OutputDebugStringW(a): log.append(wide(a).strip()); return 0
 def TerminateProcess(*_): raise SystemExit("the program ended itself: " + "\n".join(log[-5:]))
 
 
-port = None
-asked = []
+ports = {}
+house = House()
 def WSAStartup(*_): return 0
 def new_socket(af, kind, proto): s = socket.socket(socket.AF_INET, kind); s.setblocking(False); return handle(s)
 def ioctlsocket(*_): return 0
 def getsockopt(s, level, name, val, n): w32(val, handles[s].getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)); return 0
-def bind(s, a, n): global port; handles[s].bind(("127.0.0.1", 0)); port = handles[s].getsockname()[1]; return 0
+def bind(s, a, n): want = struct.unpack(">H", rd(a + 2, 2))[0]; handles[s].bind(("127.0.0.1", 0)); ports[want] = handles[s].getsockname()[1]; return 0
 def listen(s, n): handles[s].listen(5); return 0
 def accept(s, a, n): c, _ = handles[s].accept(); c.setblocking(False); return handle(c)
 def connect(s, a, n):
     d = rd(a, 8)
     to = (socket.inet_ntoa(d[4:8]), struct.unpack(">H", d[2:4])[0])
-    if handles[s].type == socket.SOCK_DGRAM: asked.append(to); to = ("127.0.0.1", stun.port)      # the stand-in plays all servers
     try: handles[s].connect(to); return 0
     except BlockingIOError: err(10035); return BAD
 def closesocket(s): handles[s].close(); return 0
@@ -211,7 +213,8 @@ def do_select(n, r, w, e, tv):
             for i, h in enumerate(hs): w32(p + 4 + 4 * i, h)
     return total
 def gethostbyname(n):
-    ips = {b"stun.l.google.com": ["10.9.9.1"], b"stun.cloudflare.com": ["10.9.9.2"]}[cstr(n)]
+    if cstr(n) != b"home.example": err(11001); return 0
+    ips = [house.OUT]
     a = alloc(256); w32(a, n); w32(a + 4, a + 60); uc.mem_write(a + 8, struct.pack("<HHI", 2, 4, a + 16)); w32(a + 60, 0)
     for i, ip in enumerate(ips[:8]): w32(a + 16 + 4 * i, a + 100 + 4 * i); uc.mem_write(a + 100 + 4 * i, socket.inet_aton(ip))
     return a
@@ -254,37 +257,35 @@ def run(t):
 
 
 results = []
-from harness import Stun  # noqa: E402
-stun = Stun()
 def check(name, ok, detail=""): results.append(ok); print("%s  %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "  -> %s" % str(detail)[:700]), flush=True)
 
 
 def user():
     """what the screen would do, from outside"""
     def call(method, p, **q):
-        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/api/%s?%s" % (port, p, urllib.parse.urlencode(q)), method=method), timeout=60) as r: return json.loads(r.read())
+        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d/api/%s?%s" % (ports[47149], p, urllib.parse.urlencode(q)), method=method), timeout=60) as r: return json.loads(r.read())
+    def ask(p, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", ports[47150], timeout=60); c.set_tunnel(house.ME, 8123); c.request("POST" if body else "GET", p, body); b = c.getresponse().read(); c.close(); return b
     try:
-        while port is None: time.sleep(0.05)
-        o = call("GET", "state"); check("it starts and answers", not o["runs"] and not asked, o); call("POST", "start")
-        while not o["done"]: time.sleep(0.5); o = call("GET", "state")
-        o = {x["title"]: (x["state"], x["text"]) for x in o["steps"]}; print(json.dumps(o, indent=1))
-        check("UDP goes out and back, big packets and after 25 s too", all(o[k][0] == "good" for k in o if k not in ("Encrypting", "Agreeing on keys")), o); check("to the two servers", set(asked) == {("10.9.9.1", 19302), ("10.9.9.2", 3478)} and not stun.bad and 1452 in stun.sizes, (asked, stun.bad))
-        check("no address in the log", "10.9.9" not in "\n".join(map(str, log)), log)
+        while len(ports) < 2: time.sleep(0.05)
+        o = call("GET", "state"); check("it starts and answers", o["state"] == "off" and len(o["key"]) == 44, o); house.know(o["key"])
+        r = [call("POST", "server", server="home.example", peer=house.pub), call("POST", "address", address=house.CAR, dns=""), call("POST", "on", on=1)]; check("set up", all(x["ok"] for x in r), r); t = time.time()
+        while o["state"] != "up" and time.time() - t < 30: time.sleep(0.1); o = call("GET", "state")
+        check("the tunnel is up", o["state"] == "up", o); print("     after %.1f s" % (time.time() - t)); check("a page from the house", ask("/") == b"hello from home"); t = time.time()
+        check("300 kB down", ask("/big300000") == big(300000)); check("100 kB up", ask("/", big(100000)) == hashlib.sha256(big(100000)).hexdigest().encode()); print("     in %.1f s" % (time.time() - t))
+        check("a ping from the house", " 0% packet loss" in house.run("ping", "-c", "2", "-W", "5", house.CAR)); call("POST", "on", on=0); time.sleep(0.5); check("off again", call("GET", "state")["state"] == "off")
+        said = "\n".join(map(str, log)); check("no address or key in the log", not [w for w in (house.OUT, house.CAR, house.ME, house.pub, "home.example", o["key"]) if w in said], said)
     except Exception: check("no surprise", False, traceback.format_exc())
     results.append(None)
 
 
 threads.append(Thread(0, base + pe.OPTIONAL_HEADER.AddressOfEntryPoint, 0, alloc(4)))
-named["SensusVpnPermit"] = alloc(1024)
 threading.Thread(target=user, daemon=True).start()
 began, beat, seq = time.time(), 0, 0
 while None not in results and time.time() - began < 100:
-    # the screen's half of the network permit (view/permit_view.h): grants what is asked
-    p = named["SensusVpnPermit"]; w32(p, GetTickCount() or 1); want = u32(p + 4)
-    if want != u32(p + 264): w32(p + 268, 1); w32(p + 264, want)
     if not any([run(t) for t in list(threads) if not t.dead]): time.sleep(0.002)
 print("\n".join(log[-14:]))
 print("%d checks, %d failed, %.0f s, %d kB of memory used at most" % (len(results) - 1, results.count(False), time.time() - began, (top - HEAP) // 1024))
-shutil.rmtree(ROOT, ignore_errors=True)
+shutil.rmtree(ROOT, ignore_errors=True); house.end()
 sys.stdout.flush()
 os._exit(1 if False in results or None not in results else 0)

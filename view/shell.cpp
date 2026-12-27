@@ -61,7 +61,7 @@ static QMetaObject shell_meta = { { 0 /* QObject's, set at start */, &shell_stri
  * The three strings are passed as addresses, and the function called destroys them. Each text has room for 63 bytes. */
 typedef void (*register_fn)(void *ui, void *name, void *spoken, void *picture, int slider, unsigned, unsigned, unsigned, int);
 static register_fn register_app;
-static wchar_t tile_picture[320], tile_text[64] = L"VPN Test";      /* unit.cpp may put another text there */
+static wchar_t tile_picture[320], tile_text[64] = L"VPN";      /* unit.cpp may put another text there */
 
 static void put_text(void *at, const wchar_t *s) { new (at) QString(QString::fromWCharArray((const ushort_t *)s, (int)ihu_wcslen(s))); }
 
@@ -293,7 +293,7 @@ void shell_qml_loaded(WeatherShell *shell)
 
 void shell_tile(WeatherShell *shell, const wchar_t *text, const wchar_t *picture)
 {
-  wsprintfW(tile_text, L"%s", *text ? text : L"VPN Test");
+  wsprintfW(tile_text, L"%s", *text ? text : L"VPN");
   if (*picture) wsprintfW(tile_picture, L"%sapp\\tile-%s.png", g_base, picture);
   if (!*picture || !ihu_file_exists(tile_picture)) wsprintfW(tile_picture, L"%sapp\\tile_icon.png", g_base);
   shell->retile();

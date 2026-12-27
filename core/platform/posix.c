@@ -190,6 +190,7 @@ int pl_udp(const char *host, u16 port, u32 timeout_ms, int *err)
   (void)timeout_ms;
   memset(&sa, 0, sizeof sa);
   sa.sin_family = AF_INET; sa.sin_port = htons(port); sa.sin_addr.s_addr = inet_addr(host);      /* only numbers: the tests use this PC */
+  if (sa.sin_addr.s_addr == INADDR_NONE) { close(s); *err = 11001; return -1; }
   *err = connect(s, (void *)&sa, sizeof sa) ? errno : 0;
   if (*err) { close(s); return -1; }
   return s;
@@ -214,5 +215,16 @@ int pl_send(int s, const void *buf, u32 n)
   return 0;
 }
 int pl_recv(int s, void *buf, u32 n, u32 ms) { int r = ready(s, POLLIN, ms); return r ? r : (int)recv(s, buf, n, 0); }
+int pl_wait(const int *socks, int n, u32 ms, u8 *ready_)
+{
+  struct pollfd p[60];
+  int i, r;
+  for (i = 0; i < n && i < 60; i++) { p[i].fd = socks[i]; p[i].events = POLLIN; p[i].revents = 0; }
+  r = poll(p, (nfds_t)i, (int)ms);
+  for (i = 0; i < n && i < 60; i++) ready_[i] = r > 0 && p[i].revents;
+  return r;
+}
+void pl_no_wait(int s) { fcntl(s, F_SETFL, O_NONBLOCK); }
+int pl_send_some(int s, const void *buf, u32 n) { ssize_t r = send(s, buf, n, MSG_NOSIGNAL); return r >= 0 ? (int)r : errno == EAGAIN ? 0 : -1; }
 void pl_closesock(int s) { close(s); }
 #endif

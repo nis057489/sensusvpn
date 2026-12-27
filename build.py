@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build VPN Test for the Sensus head unit.
+"""Build VPN for the Sensus head unit.
 
   python build.py host      the service as a Windows program, for the tests and the preview
   python build.py ihu       the two programs for the head unit
@@ -24,13 +24,15 @@ CONF = os.path.join(HERE, "app.conf")
 BR = os.path.join(HERE, "third_party", "bearssl")
 BR_SRC = sorted(glob.glob(os.path.join(BR, "src", "**", "*.c"), recursive=True))
 BR_INC = ["-I", os.path.join(BR, "inc"), "-I", os.path.join(BR, "src")]
+LW = os.path.join(HERE, "third_party", "lwip", "src")
+LW_SRC = sorted(glob.glob(os.path.join(LW, "**", "*.c"), recursive=True))
 CORE = sorted(glob.glob(os.path.join(HERE, "core", "**", "*.c"), recursive=True))
 # on Linux and macOS posix.c stands in for all the Windows files of platform/
 PC = CORE if os.name == "nt" else [f for f in CORE if os.sep + "platform" + os.sep not in f or f.endswith("posix.c")]
 HEADERS = glob.glob(os.path.join(HERE, "core", "**", "*.h"), recursive=True)
-INC = ["-I", os.path.join(HERE, "core")]
+INC = ["-I", os.path.join(HERE, "core"), "-I", os.path.join(HERE, "core", "lwip"), "-isystem", os.path.join(LW, "include")]
 WARN = ["-Wall", "-Wextra", "-Wno-missing-field-initializers"]
-VIEW = [os.path.join(HERE, "view", f) for f in ("main.cpp", "shell.cpp", "network.cpp", "unit.cpp", "stick_logs.cpp")]
+VIEW = [os.path.join(HERE, "view", f) for f in ("main.cpp", "shell.cpp", "unit.cpp", "stick_logs.cpp")]
 
 sys.path.insert(0, os.path.join(HERE, "ihu"))
 import manifest  # noqa: E402
@@ -78,14 +80,10 @@ def host():
     cc = toolchain.zig("cc")
     cpu = "-mcpu=baseline"                                   # for any PC, not only the one it is built on
     br = compile_all(cc, [cpu, "-O2", "-w"] + BR_INC, BR_SRC, os.path.join(out, "bearssl"), "the PC (BearSSL)")
+    br += compile_all(cc, [cpu, "-O2", "-g", "-w"] + INC, LW_SRC, os.path.join(out, "lwip"), "the PC (lwIP)", HEADERS)
     objs = compile_all(cc, [cpu, "-O2", "-g"] + WARN + INC + BR_INC + flags(), PC, os.path.join(out, "core"), "the PC", HEADERS + [CONF])
     exe = os.path.join(out, "vpnsvc.exe")
     toolchain.run_rsp(cc, [cpu, "-o", exe] + objs + br + (["-lws2_32"] if os.name == "nt" else ["-lpthread"]), out)
-    if os.name != "nt":
-        print("built", exe)
-        return exe
-    pt = os.path.join(out, "permit-test.exe")
-    toolchain.run_rsp(toolchain.zig("c++"), [cpu, "-O1", "-Wall", "-o", pt, os.path.join(HERE, "tests", "permit-test.cpp")], out)
     print("built", exe)
     return exe
 
@@ -100,9 +98,10 @@ def ihu():
     br_flags = ["-DBR_USE_WIN32_RAND=0", "-DBR_USE_WIN32_TIME=0", "-DBR_USE_UNIX_TIME=0", "-DBR_USE_URANDOM=0", "-DBR_USE_GETENTROPY=0",
                 "-DBR_LE_UNALIGNED=0", "-DBR_BE_UNALIGNED=0", "-I", os.path.join(HERE, "ihu", "libc")] + BR_INC
     objs = compile_all(tc.cc, tc.cflags + ["-w"] + br_flags, BR_SRC, os.path.join(out, "bearssl"), "the IHU (BearSSL)")
+    objs += compile_all(tc.cc, tc.cflags + ["-w", "-DST_IHU", "-I", os.path.join(HERE, "ihu", "libc")] + INC, LW_SRC, os.path.join(out, "lwip"), "the IHU (lwIP)", HEADERS)
     objs += compile_all(tc.cc, tc.cflags + INC + br_flags + WARN + ["-DST_IHU", "-I", os.path.join(HERE, "ihu")] + flags(),
                         CORE, os.path.join(out, "core"), "the IHU", HEADERS + [CONF])
-    vh = glob.glob(os.path.join(HERE, "view", "*.h")) + [os.path.join(HERE, "core", "net", "permit.h"), os.path.join(HERE, "core", "link.h"), CONF]
+    vh = glob.glob(os.path.join(HERE, "view", "*.h")) + [os.path.join(HERE, "core", "link.h"), CONF]
     cxx = tc.cflags + tc.cxxflags + ["-Wall", "-I", os.path.join(HERE, "view")] + flags()
     objs += compile_all(tc.cxx, cxx, [os.path.join(HERE, "view", "svc_qt.cpp")], os.path.join(out, "svc"), "the IHU (service registration)", vh)
     svc = tc.link("SensusVpnService.exe", objs, ["coredll", "ws2", "qtcore"])

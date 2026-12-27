@@ -23,7 +23,7 @@ static const fw_guid COND_PROTOCOL = { 0x3971ef2b, 0x623e, 0x4f9a, { 0x8c, 0xb1,
 static const fw_guid COND_REMOTE_PORT = { 0xc35a604d, 0xd22b, 0x4e1a, { 0x91, 0xb4, 0x68, 0xf6, 0x74, 0xee, 0x67, 0x4b } };
 static const fw_guid OUR_SUBLAYER = { 0xc48f1d72, 0x2e63, 0x4a19, { 0x8d, 0x35, 0x46, 0x55, 0x45, 0x4c, 0x00, 0xe0 } };      /* the last byte is the app: every app needs one of its own */
 
-/* The rules: outgoing UDP to the ports of the two servers and to port 53, as
+/* The rules: outgoing UDP to the port of the server (or two) and to port 53, for its name, as
  * *hard* permits (flag 8, FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT). Without that flag a block in any other
  * sublayer, such as the unit's own, still wins, whatever the weights: the rule is accepted with 0 and
  * connect still says 10013. The session is a dynamic one: the rules last as long as it is open, so it
@@ -58,11 +58,11 @@ int pl_allow_out(int on, u16 port, u16 port2)
   if (!on) return 0;
   now_port = port; now_port2 = port2;
   memset(&ses, 0, sizeof ses);
-  ses.name = ses.text = L"VPN Test app"; ses.flags = 1;      /* FWPM_SESSION_FLAG_DYNAMIC */
+  ses.name = ses.text = L"VPN app"; ses.flags = 1;      /* FWPM_SESSION_FLAG_DYNAMIC */
   r = fopen_(0, 10, 0, &ses, &eng);                   /* 10: RPC_C_AUTHN_WINNT */
   if (r) { eng = 0; pl_log("firewall: open %x", (u32)r); return (int)r; }
   memset(&s, 0, sizeof s);
-  s.key = OUR_SUBLAYER; s.name = s.text = L"VPN Test app"; s.weight = 0xffff;
+  s.key = OUR_SUBLAYER; s.name = s.text = L"VPN app"; s.weight = 0xffff;
   r = fsub(eng, &s, 0);
   if (r == 0x80320009u) r = 0;                        /* already there */
   if (r) pl_log("firewall: sublayer %x", (u32)r);
@@ -75,7 +75,7 @@ int pl_allow_out(int on, u16 port, u16 port2)
     memset(c, 0, sizeof c);
     c[0].field = COND_PROTOCOL; c[0].value.type = 1; c[0].value.v.u = RULE[i].proto;
     c[1].field = COND_REMOTE_PORT; c[1].value.type = 2; c[1].value.v.u = RULE[i].port;
-    f.name = f.text = L"VPN Test app: outgoing";
+    f.name = f.text = L"VPN app: outgoing";
     f.flags = 8;                                      /* a hard permit, see above */
     f.layer = LAYER_CONNECT_V4; f.sublayer = OUR_SUBLAYER;
     f.weight.type = 4; f.weight.v.p = HIGH;

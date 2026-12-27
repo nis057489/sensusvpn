@@ -9,7 +9,7 @@ static void copy_log(const wchar_t *stick, const wchar_t *name)
   wchar_t from[320], to[320];
   DWORD n, put;
   wsprintfW(from, L"%sdata\\%s", g_base, name);
-  wsprintfW(to, L"\\%s\\VpnTest-logs\\%s", stick, name);
+  wsprintfW(to, L"\\%s\\Vpn-logs\\%s", stick, name);
   HANDLE a = CreateFileW(from, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
   if (a == INVALID_HANDLE_VALUE) return;
   HANDLE b = CreateFileW(to, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
@@ -22,7 +22,7 @@ static void copy_log(const wchar_t *stick, const wchar_t *name)
 }
 
 /* When nothing appears on the screen, the logs are the only help. They are copied only to a stick on which somebody has
- * made the folder "VpnTest-logs" for it: nothing goes to a stick that nobody asked for. */
+ * made the folder "Vpn-logs" for it: nothing goes to a stick that nobody asked for. */
 void logs_to_stick()
 {
   WIN32_FIND_DATAW fd;
@@ -31,7 +31,7 @@ void logs_to_stick()
   if (h == INVALID_HANDLE_VALUE) return;
   do {
     if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-    wsprintfW(path, L"\\%s\\VpnTest-logs", fd.cFileName);
+    wsprintfW(path, L"\\%s\\Vpn-logs", fd.cFileName);
     if (GetFileAttributesW(path) == 0xFFFFFFFFu) continue;
     copy_log(fd.cFileName, L"view.log"); copy_log(fd.cFileName, L"vpn.log");
   } while (FindNextFileW(h, &fd));

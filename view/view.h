@@ -13,15 +13,11 @@ WeatherShell *shell_start(QQuickView *view);           /* before the QML is load
 void shell_qml_loaded(WeatherShell *shell);            /* after it */
 void shell_tile(WeatherShell *shell, const wchar_t *text, const wchar_t *picture);      /* what the collapsed tile shows from now on; "" for the app's own */
 
-/* network.cpp */
-bool permit_start();                                 /* false: the service cannot ask this view for the network */
-void permit_stop();
-
 /* unit.cpp */
 void unit_start(WeatherShell *shell);
 void unit_stop();
 
 /* stick_logs.cpp */
-void logs_to_stick();                                /* the two logs, to a stick that has a folder "VpnTest-logs" */
+void logs_to_stick();                                /* the two logs, to a stick that has a folder "Vpn-logs" */
 DWORD helper(void *);                                /* thread: starts the service */
 extern wchar_t g_base[260];                          /* the package folder, "\\HDD3\\Qt\\0x000000E0\\" */
