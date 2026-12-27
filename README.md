@@ -1,8 +1,8 @@
 # VPN for the Sensus
 
-A WireGuard client for Volvo Sensus head units (IHU 3.0 and 3.2). It lets homebrew apps reach your own network, for example a Home Assistant at home, without opening it to the internet.
+A WireGuard client for Volvo Sensus head units (IHU 3.0, 3.1 and 3.2). It lets homebrew apps reach your own network, for example a Home Assistant at home, without opening it to the internet.
 
-**0.1.1-beta. The tunnel has not run in a car yet.** An earlier test app showed that the unit lets such packets through and is fast enough. The app itself has run on a PC and in an emulator of the unit's processor, against Linux's own WireGuard.
+**0.1.1. The tunnel has not run in a car yet.** An earlier test app showed that the unit lets such packets through and is fast enough. The app itself has run on a PC and in an emulator of the unit's processor, against Linux's own WireGuard.
 
 | Not connected | The car's key | Your server | Connected |
 |---|---|---|---|
